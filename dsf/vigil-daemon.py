@@ -380,6 +380,18 @@ from dsf.connections import CommandConnection, SubscribeConnection, Subscription
 from dsf.object_model import HttpEndpointType, LogLevel, MessageType
 from dsf.http import HttpEndpointConnection, HttpResponseType
 
+
+# [both] dsf-python 3.7.0.post1 (PyPI and git tag 3.7.0.post1, 2026-10-08; what the unpinned
+# sbcPythonDependencies install anywhere but the CHX 350 image) renamed the enum members
+# (MessageType.Warning -> WARNING, HttpResponseType.PlainText -> PLAIN_TEXT) and kept the old names
+# as aliases that warn on access: dsf.utils.DeprecatedWarning, a UserWarning, which Python prints on
+# stderr and DSF shows as "Error: [Vigil]: ..." in the console. 3.7.0b1 and v3.6-dev have only the
+# old names. So take the new name from __members__ (which never warns), else the old one. Verified
+# against dsf-python v3.6-dev @ 23308a2, 3.7.0b1 and 3.7.0.post1 on 2026-12-11.
+def _enum_member(enum_cls, new_name, old_name):
+    members = getattr(enum_cls, "__members__", {})
+    return members[new_name] if new_name in members else getattr(enum_cls, old_name)
+
 from vigil_tracker import VigilTracker
 from vigil_persistence import load_data, ensure_data_dir, SAVE_INTERVAL_S
 from vigil_api import ENDPOINTS, json_response, error_response
@@ -419,7 +431,8 @@ class _DeferredWarnings(logging.Handler):
         while self.pending:
             text = self.pending[0]
             try:
-                cmd.write_message(MessageType.Warning, "[%s]: %s" % (PLUGIN_ID, text), True, LogLevel.Warn)
+                cmd.write_message(_enum_member(MessageType, "WARNING", "Warning"), "[%s]: %s" % (PLUGIN_ID, text),
+                                  True, _enum_member(LogLevel, "WARN", "Warn"))
             except Exception:
                 sys.stderr.write(text + "\n")
                 sys.stderr.flush()
@@ -541,11 +554,11 @@ def _make_async_handler(tracker, handler_func):
             resp_type_str = response.get("responseType", "")
 
             if resp_type_str == "file":
-                resp_type = HttpResponseType.File
+                resp_type = _enum_member(HttpResponseType, "FILE", "File")
             elif content_type == "application/json":
                 resp_type = HttpResponseType.JSON
             else:
-                resp_type = HttpResponseType.PlainText
+                resp_type = _enum_member(HttpResponseType, "PLAIN_TEXT", "PlainText")
 
             await http_conn.send_response(
                 response.get("status", 200),

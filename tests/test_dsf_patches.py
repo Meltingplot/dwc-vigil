@@ -533,3 +533,41 @@ def test_dsf_371_null_collection_items_are_kept_instead_of_aborting_the_model(ds
     zone = dsf.KeepoutZone()
     zone.coords = [None]
     assert list(zone.coords) == [None]
+
+
+class _WarnsOnOldNames(type(Enum)):
+    """Stands in for dsf-python 3.7.0.post1's DeprecatedAliasEnumType: the old names still work but warn."""
+
+    def __getattribute__(cls, name):
+        if name in ("Warning", "PlainText"):
+            import warnings
+            warnings.warn(f"{name} is deprecated", UserWarning, stacklevel=2)
+        return super().__getattribute__(name)
+
+
+def test_enum_member_takes_the_new_name_without_a_deprecation_warning(dsf):
+    import warnings
+
+    # dsf-python 3.7.0.post1: WARNING, with Warning as an alias that warns (a UserWarning on stderr is
+    # an error line in DSF's console)
+    class MessageType(int, Enum, metaclass=_WarnsOnOldNames):
+        SUCCESS = 0
+        WARNING = 1
+        Warning = 1
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        member = dsf.daemon._enum_member(MessageType, "WARNING", "Warning")
+    assert member.name == "WARNING" and member.value == 1
+
+
+def test_enum_member_falls_back_to_the_old_name(dsf):
+    # 3.7.0b1 and 3.6: only the old names; the test stand-ins in conftest are not even enums
+    class MessageType(int, Enum):
+        Success = 0
+        Warning = 1
+
+    assert dsf.daemon._enum_member(MessageType, "WARNING", "Warning") is MessageType.Warning
+    plain = type("HttpResponseType", (), {"PlainText": "PlainText"})
+    assert dsf.daemon._enum_member(plain, "PLAIN_TEXT", "PlainText") == "PlainText"
+

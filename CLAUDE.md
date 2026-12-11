@@ -195,7 +195,7 @@ property is hand-written (3.6) or a `model_prop` (3.7) — both store the value 
 | `State.power_fail_script`, `GCodeFileInfo.file_name` → `nullable_model_prop`; `ObjectModel.led_strips`, `KeepoutZone.coords` → collections of `Optional[...]` items | **[3.7 only]** | DSF 3.7.1 made `state.powerFailScript` (null without M911), `job.file.fileName` and the items of `ledStrips` and `move.keepout[].coords` nullable (DuetSoftwareFramework 35d31a58f, 2026-12-07). dsf-python 3.7 declares them non-nullable → `TypeError` takes down the whole `get_object_model()`; on a CHX 350 with DSF 3.7.1 the daemon was restarted every few seconds (2026-12-11). 3.7.0b1 refuses three (its `file_name` is nullable already), 3.7.0.post1 and v3.7-dev @ 9fbeb14 all four. 3.6 takes all four (hand-written setters, `str(None)` for `power_fail_script`; its `ModelCollection` appends `None`), verified v3.6-dev @ 23308a2, 2026-12-11 |
 
 | `_missing_` hook on every enum under `dsf.object_model` | **[both]** | DSF grows its enums faster than dsf-python follows (`EndstopType.motorStallEncoder`, added to DSF 3.7, crashed the first `get_object_model()` on a DSF 3.7 printer; both dsf-python branches lack it). Any unknown string/int now becomes a pseudo-member carrying the raw value (as `enum.Flag` does), warned about once per value on the DWC console (§4.2); enums with their own `_missing_` are left alone. Makes per-value patches like `BoardState`/`NetworkInterfaceType` unnecessary for future values |
-| `_KNOWN_ENUM_ADDITIONS`: `EndstopType.MotorStallEncoder = "motorStallEncoder"` added as a real member | **[both]** | DSF 3.7 reports it on every printer with an encoder-monitored axis, so it should neither warn on every start nor depend on the hook. `_add_enum_member()` registers it under its DuetAPI name (class attribute first — `EnumType.__setattr__` refuses names already in `_member_map_`); skipped once the library has the name. Add further values DSF is known to send there; report them upstream as well |
+| `_KNOWN_ENUM_ADDITIONS`: `EndstopType.MotorStallEncoder = "motorStallEncoder"` added as a real member | **[both]** | DSF 3.7 reports it on every printer with an encoder-monitored axis, so it should neither warn on every start nor depend on the hook. `_add_enum_member()` registers it under its DuetAPI name (class attribute first — `EnumType.__setattr__` refuses names already in `_member_map_`); skipped once the library has the name. dsf-python 3.7.0.post1 and v3.7-dev @ 9fbeb14 have the value as `MOTOR_STALL_ENCODER` and keep `MotorStallEncoder` as an alias in `__members__` (`endstop_type.py:22,30`), so the name check skips it there; 3.7.0b1 and v3.6-dev lack both (verified 2026-12-11). Add further values DSF is known to send there; report them upstream as well |
 
 Verified against dsf-python v3.6-dev and v3.7-dev (3.7.0-beta.1) on 2026-09-10; the
 `_set_model_prop` patch against v3.7-dev @ b1af5bb on 2026-09-12; the enum `_missing_`
@@ -205,7 +205,9 @@ DuetSoftwareFramework v3.7-dev @ 46886f5 (has `MotorStallEncoder`, "encoder posi
 error stops all the drives when triggered") and v3.6-dev @ bffcfbf (does not).
 
 ### 4.1 Things that are the same on both and are NOT bugs [both]
-- `resolve_path()` returns a **Response object**, not a string: `real = getattr(resp, "result", resp)`.
+- `resolve_path()` returns a **Response object** on v3.6-dev and 3.7.0b1 (`perform_command`) but the
+  **`str`** on 3.7.0.post1 and v3.7-dev @ 9fbeb14 (`base_command_connection.py:191`, `-> str`).
+  `real = getattr(resp, "result", resp)` covers both. [both] Verified 2026-12-11.
 - There is **no** `get_file()` / `put_file()` on `CommandConnection`. Use `resolve_path()` + `open()`.
 - `from dsf.object_model import HttpEndpointType` and `from dsf.http import HttpResponseType` work on both.
 
@@ -218,7 +220,8 @@ to stderr therefore reads `Error: [Vigil]: ...` in DWC. The daemon's `vigil` log
 handlers: a stderr handler at ERROR and `_DeferredWarnings`, which collects WARNING records
 until the command connection is up and then sends them with
 `cmd.write_message(MessageType.Warning, "[Vigil]: ...", True, LogLevel.Warn)` (same
-signature on both generations, verified 2026-09-16). `main()` calls `send_to(cmd)` after
+signature on both generations, verified 2026-09-16; the two enum members come through
+`_enum_member()`, because dsf-python 3.7.0.post1 warns on their old names, §5). `main()` calls `send_to(cmd)` after
 connecting, after every object-model update (where the enum hook warns) and on shutdown;
 anything DSF refuses falls back to stderr. Use `logger.warning()` as before — the routing is
 the handler's job; child loggers (`vigil.tracker` etc.) propagate into it.
@@ -236,6 +239,7 @@ the handler's job; child loggers (`vigil.tracker` etc.) propagate into it.
 | `has_data_available()` | absent | present | Not used |
 | `ReceivedHttpRequest` (plugin HTTP request) | DSF sends `sessionId, queries, headers, contentType, body`; `from_json` is `cls(**data)` | DSF **adds** `remoteIPAddress`, `remotePort`; `from_json` picks the known keys and drops the rest. dsf-python v3.6-dev raises `TypeError: unexpected keyword argument 'remoteIPAddress'` on a DSF 3.7 request | Reads `session_id` (both), never the remote address. Verified 2026-09-27 (§9.1) |
 | `subscribe_to_keys()` | absent | present | Not used |
+| Enum member names | `MessageType.Warning`, `LogLevel.Warn`, `HttpResponseType.File`/`PlainText` (v3.6-dev @ 23308a2, also 3.7.0b1) | 3.7.0.post1 (PyPI and git tag 3.7.0.post1, 2026-10-08, what an unpinned `dsf-python` installs) renamed them to `WARNING`, `WARN`, `FILE`, `PLAIN_TEXT`. The old names stay as aliases whose access raises `dsf.utils.DeprecatedWarning`, a `UserWarning` that Python prints on stderr, so DWC shows `Error: [Vigil]: ... is deprecated, use ... instead` | `_enum_member(cls, new, old)` takes the new name from `__members__` (never warns), else the old one. `JSON`, `GET`, `POST`, `PATCH` and `AxisLetter.none` are unchanged and do not warn. Verified v3.6-dev @ 23308a2, 3.7.0b1, 3.7.0.post1, 2026-12-11 |
 | **DSF** (not dsf-python): nulls from RRF | Requested (`d99vno`/`d99fno`, `Updater.cs`), so every null arrives as `null` | No longer requested (`UpdateService.cs`, DSF 32db3df, in v3.7.0-rc.1+); a missing property is rebuilt as `null` **only if declared nullable**. Non-nullable ones such as `job.file.fileName` (`string`) keep their last value (`""` before the first job). DSF 3.7.1 declares `FileName` nullable (`string?`, 35d31a58f; `GCodeFileInfo.cs:26` @ Meltingplot v3.7-dev 49fcb487f, 2026-12-11) — whether it then goes back to `null` after a job is unchecked, so `job.duration` stays the test | Never test a non-nullable C# property for `None`; job running = `job.duration is not None` (`int?`, `[Live]`). Verified DSF v3.6-dev @ 1205984, v3.7-dev @ 9001d77, 2026-09-26 |
 
 Same on both: `CommandConnection(debug=False, timeout=3)`; `TimeoutError` from
@@ -251,7 +255,10 @@ Same on both: `CommandConnection(debug=False, timeout=3)`; `TimeoutError` from
 | JSON → Python naming | `firmware_version` (snake_case) | `firmwareVersion` (camelCase) |
 - `model.plugins` is a `ModelDictionary` (dict subclass) — `.get()` is fine.
 - `Board`, `Plugin`, `Directories` are **typed ModelObjects** — use `getattr()`.
-- dsf-python auto-converts JSON camelCase to Python snake_case.
+- dsf-python auto-converts JSON camelCase to Python snake_case, and `camel_to_snake` splits digits off
+  too: `v12` → `v_12`, `k0` → `k_0` (a property spelled `v12` does not exist). [both] Verified dsf-python
+  v3.6-dev @ 23308a2, 3.7.0b1 and 3.7.0.post1 on 2026-12-11; the tracker read `v12` until then, so the
+  12 V vitals stayed empty.
 - Loop pattern: first `get_object_model()` for the full model, then `get_object_model_patch()`
   + `object_model.update_from_json(patch)` for every subsequent update.
 
@@ -259,7 +266,7 @@ Same on both: `CommandConnection(debug=False, timeout=3)`; `TimeoutError` from
 ## 7. File I/O on the Printer [both]
 ```
 Virtual path:   "0:/sys/config.g"
-                     ↓  cmd.resolve_path("0:/sys")  → Response, take .result
+                     ↓  cmd.resolve_path("0:/sys")  → Response or str (§4.1)
 Real FS path:   "/opt/dsf/sd/sys/config.g"
 ```
 1. At daemon startup, call `cmd.resolve_path()` for each directory.
@@ -426,19 +433,20 @@ pytest tests/ -v
 | `Axis.letter` crash on `'\x00'` | both | Safe setter → `AxisLetter.none` |
 | `ValueError: '<value>' is not a valid EndstopType` (any enum value dsf-python lacks) | both | Generic `_missing_` hook on every `dsf.object_model` enum mints a pseudo-member with the raw value and warns once; values DSF is known to send (`motorStallEncoder`) become real members via `_KNOWN_ENUM_ADDITIONS` |
 | `logger.warning()` shows as `Error: [Vigil]: ...` in DWC | both | stderr is always an error to DSF; the `_DeferredWarnings` handler sends warnings through `write_message(MessageType.Warning, ...)` (§4.2) |
+| `Error: [Vigil]: MessageType.Warning is deprecated, use MessageType.WARNING instead` | both | dsf-python 3.7.0.post1 renamed the enum members; read them with `_enum_member()` (§5), never as `Enum.OldName` |
 | `SubscribeConnection(mode, "filter")` — second positional means different things | both | Pass `filter_list=[...]` by keyword; `filter_str` does not exist on 3.7 |
 | `get_object_model()` called in the PATCH loop | both | Once for the full model, then `get_object_model_patch()`; on 3.7 later calls silently drain patches instead of blocking |
 | No job end ever counted (`jobsSuccessful`/`jobsCancelled` stay 0), a job counted on every daemon start | 3.7 only | DSF 3.7 keeps `job.file.fileName` after a job instead of nulling it (§5, DSF row). `VigilTracker` detects jobs by `job.duration is not None`, which RRF reports only while `IsPrinting()` (RRF 3.6-dev @ 518cacb, 3.7-dev @ 3638836, 2026-09-26); reported on DSF 3.7.0-rc.2 |
 | Daemon restart mid-job counts the running job again | both | `active_job` in `vigil_data.json` records the counted job; the first update after start resumes it instead of counting it |
 | Job counted as the previous job's outcome (cancel → successful, success → cancelled) | both | RRF clears `job.duration` (formerly read: `job.file.fileName`) before DSF sets `lastFileCancelled`/`lastFileAborted` (after `StopPrint`, `JobProcessor.cs`, DSF v3.6-dev @ 1205984 and v3.7-dev @ 9001d77, 2026-09-24; reported on 3.7). Never read the flags on the job-end edge: `VigilTracker` holds the outcome until they change, or 10 s pass |
 | Plugin endpoints answer anyone on the network, no DWC login needed | both | DSF forwards anonymous requests with `session_id == -1`; the daemon answers 401 unless `session_id > 0`, and `core/api.js` sends `X-Session-Key` from `host.sessionKey()` (§9.1) |
-| `resolve_path()` returns an object | both | `getattr(response, "result", response)` |
+| `resolve_path()` returns an object (3.6, 3.7.0b1) or a `str` (3.7.0.post1) | both | `getattr(response, "result", response)` |
 | `get_file()`/`put_file()` don't exist | both | `resolve_path()` + `open()` |
 | `state.plugins`/`model.plugins` is a Map | both | Guard with `instanceof Map` |
 | Plugin dir wiped on upgrade | both | Use `/opt/dsf/sd/Vigil/` |
 | "partially started" after installing an update | both | `ensureBackendRunning(host)` → `startSbcPlugin` when `pid <= 0` (§3.3) |
 | `sbcData` in the manifest | 3.6 verified, 3.7 unchecked | Use `data` only |
-| camelCase in Python | both | dsf-python converts to snake_case |
+| camelCase in Python | both | dsf-python converts to snake_case, digits split off (`v12` → `v_12`) |
 | Trailing slashes missing on directories | both | Add them |
 | Tests import the daemon before the dsf mocks | both | `sys.modules` mocks first, then `spec_from_file_location` |
 | Patch tested against one library shape only | both | `test_dsf_patches.py` is parametrised over both; add the case |

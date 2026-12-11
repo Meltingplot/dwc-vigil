@@ -1125,7 +1125,7 @@ class TestBoardVitals:
         tracker._timer._last_tick -= 0.25
         tracker.update(_model(
             state="idle",
-            boards=[NS(mcu_temp=NS(current=45.2), v_in=None, v12=None)],
+            boards=[NS(mcu_temp=NS(current=45.2), v_in=None, v_12=None)],
         ))
 
         vitals = tracker._data["vitals"]
@@ -1137,12 +1137,12 @@ class TestBoardVitals:
         tracker._timer._last_tick -= 0.25
         tracker.update(_model(
             state="idle",
-            boards=[NS(mcu_temp=NS(current=40.0), v_in=None, v12=None)],
+            boards=[NS(mcu_temp=NS(current=40.0), v_in=None, v_12=None)],
         ))
         tracker._timer._last_tick -= 0.25
         tracker.update(_model(
             state="idle",
-            boards=[NS(mcu_temp=NS(current=55.0), v_in=None, v12=None)],
+            boards=[NS(mcu_temp=NS(current=55.0), v_in=None, v_12=None)],
         ))
 
         vitals = tracker._data["vitals"]
@@ -1154,7 +1154,7 @@ class TestBoardVitals:
         tracker._timer._last_tick -= 0.25
         tracker.update(_model(
             state="idle",
-            boards=[NS(mcu_temp=None, v_in=NS(current=24.1), v12=None)],
+            boards=[NS(mcu_temp=None, v_in=NS(current=24.1), v_12=None)],
         ))
 
         vitals = tracker._data["vitals"]
@@ -1166,7 +1166,7 @@ class TestBoardVitals:
         tracker._timer._last_tick -= 0.25
         tracker.update(_model(
             state="idle",
-            boards=[NS(mcu_temp=None, v_in=None, v12=NS(current=12.05))],
+            boards=[NS(mcu_temp=None, v_in=None, v_12=NS(current=12.05))],
         ))
 
         vitals = tracker._data["vitals"]
