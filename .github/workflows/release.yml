@@ -98,6 +98,35 @@ jobs:
         env:
           PYTHONPATH: dsf
 
+  dsf-python-tests:
+    name: Python Tests, dsf-python ${{ matrix.dsf-python }} (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    needs: guard
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+        # 3.6.0: the 3.6 generation (DWC 3.6 package); 3.7.0b1: the CHX 350 image; 3.7.0.post1: what the
+        # unpinned "dsf-python" in plugin.json installs where the system has none (DSF pipInstall2.py),
+        # the newest release since 2026-10-08
+        dsf-python: ["3.6.0", "3.7.0b1", "3.7.0.post1"]
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # The real library, not the stand-ins of tests/: own job, own process (tests_dsf/conftest.py)
+      - name: Install dependencies
+        run: pip install pytest "dsf-python==${{ matrix.dsf-python }}"
+
+      - name: Run tests
+        run: pytest tests_dsf/ -v --tb=short
+        env:
+          PYTHONPATH: dsf
+
   frontend-tests:
     name: Frontend Lint & Tests
     runs-on: ubuntu-latest
@@ -134,7 +163,7 @@ jobs:
   release:
     name: Build & Publish Release
     runs-on: ubuntu-latest
-    needs: [guard, python-tests, frontend-tests]
+    needs: [guard, python-tests, dsf-python-tests, frontend-tests]
 
     steps:
       - name: Checkout plugin

@@ -235,7 +235,7 @@ the handler's job; child loggers (`vigil.tracker` etc.) propagate into it.
 | Model classes | Hand-written `@property` + `_x` storage; getter-only props are skipped when deserializing | `model_prop` / `nullable_model_prop` descriptors from `dsf.object_model.utils`; non-nullable props reject `None` (§4) | `_patch_property_setter()` handles both |
 | `PluginManifest.data` | plain `dict` (bug, §4) | `ModelDictionary` | Patch is 3.6-only |
 | `set_plugin_data(plugin, key, value)` | `value: str` | `value: object` | Always sends strings |
-| Python requirement | `>= 3.7` | `>= 3.11` | CI tests 3.10–3.12 with dsf mocked; real 3.7 spot checks need 3.11+ |
+| Python requirement | `>= 3.7` | `>= 3.11` | CI tests 3.10–3.12 with dsf mocked, and `tests_dsf/` on 3.11–3.13 with the real dsf-python 3.6.0, 3.7.0b1 and 3.7.0.post1 (§11.1) |
 | `has_data_available()` | absent | present | Not used |
 | `ReceivedHttpRequest` (plugin HTTP request) | DSF sends `sessionId, queries, headers, contentType, body`; `from_json` is `cls(**data)` | DSF **adds** `remoteIPAddress`, `remotePort`; `from_json` picks the known keys and drops the rest. dsf-python v3.6-dev raises `TypeError: unexpected keyword argument 'remoteIPAddress'` on a DSF 3.7 request | Reads `session_id` (both), never the remote address. Verified 2026-09-27 (§9.1) |
 | `subscribe_to_keys()` | absent | present | Not used |
@@ -352,6 +352,18 @@ Mock ObjectModel objects with `SimpleNamespace`. Any new dsf-python patch gets a
 `tests/test_dsf_patches.py`, which is parametrised over both library shapes
 (`connect` = 3.6, `_connect` = 3.7); a 3.x-only patch must be shown to be inert on the other.
 
+`tests_dsf/` is the other half: the daemon imported with the **real** dsf-python (CI job
+`dsf-python-tests`: 3.6.0, 3.7.0b1, 3.7.0.post1 on Python 3.11–3.13; `ci-local.sh dsf`). It
+connects through a fake DCS on a Unix socket (greeting > 50 bytes, so the connect patch must sit
+on the method the library calls), loads the object model DSF 3.7.1 sends (its nulls, `timedOut`,
+`motorStallEncoder`, `"v12"`) into the tracker, and binds every call the daemon makes on
+`CommandConnection`, `HttpEndpointUnixSocket` and `HttpEndpointConnection` to the real signature.
+`dsf.utils.DeprecatedWarning` is an error there (conftest), so an old enum name fails on post1.
+Its own pytest process, never shared with `tests/`: the patches change the library for the whole
+process, and `tests/` puts fake `dsf` modules into `sys.modules`. The stand-ins in `tests/`
+could not see the post1 enum renames or `v12` → `v_12`; this suite fails on both (verified by
+reverting each fix, 2026-12-11). [both]
+
 ### 11.2 Frontend — two toolchains [both]
 One `package.json` cannot hold both Vue majors, and the root must be the Vue 3 one because
 DWC 3.7's builder reads and installs from it. Hence:
@@ -372,7 +384,8 @@ pytest tests/ -v
 
 ---
 ## 12. Build, CI and Release [both]
-- `ci.yml`: `python-tests` (3.10–3.12) → `frontend-tests` (Node 18: lint, vitest, nested
+- `ci.yml`: `python-tests` (3.10–3.12, dsf-python mocked) and `dsf-python-tests` (`tests_dsf/`,
+  real dsf-python 3.6.0/3.7.0b1/3.7.0.post1 × Python 3.11–3.13; `release.yml` gates on it too) → `frontend-tests` (Node 18: lint, vitest, nested
   Jest) → `build-dwc36` (Node 22, `stage-dwc36.mjs` + `build-plugin-pkg` in a v3.6-dev
   checkout) and `build-dwc37` (Node 22, `build-plugin-pkg.js ../plugin` in a v3.7-dev checkout).
 - **Both DWC builders need Node >= 22.** DuetWebControl v3.6-dev d4afab777 (2026-12-08,
@@ -408,7 +421,8 @@ pytest tests/ -v
 3. [ ] Logic in `core/`; only templates/imports differ between `ui36/` and `ui37/`.
 4. [ ] New `set_plugin_data` keys pre-declared in `plugin.json#data`.
 5. [ ] New dsf-python patch: at the top of the daemon, `try/except`, generation-tagged
-       comment, test in `test_dsf_patches.py` for both shapes.
+       comment, test in `test_dsf_patches.py` for both shapes; a case in `tests_dsf/` when the
+       real library can show it.
 6. [ ] `getattr()` on typed ModelObjects, `.get()` only on ModelDictionaries.
 6a. [ ] New HTTP endpoint: added to `ENDPOINTS` so `_make_async_handler` wraps it with the
        session check (§9.1); the frontend call goes through `core/api.js` with the host.
@@ -417,7 +431,7 @@ pytest tests/ -v
 7. [ ] Persistent data under `/opt/dsf/sd/Vigil/`, never the plugin dir.
 8. [ ] Ported component mounted against real Vuetify 4 with the no-warnings assertion (3.7)
        and compiled via `check-ui36` (3.6).
-9. [ ] `npm test`, `npm run test:ui36`, `npm run lint`, `pytest` green; `ci-local.sh build`
+9. [ ] `npm test`, `npm run test:ui36`, `npm run lint`, `pytest`, `ci-local.sh dsf` green; `ci-local.sh build`
        produces both ZIPs when the build or manifest changed.
 10. [ ] Real-hardware items still owed are listed in `docs/PLAN-dwc37-dual-build.md` §10.
 

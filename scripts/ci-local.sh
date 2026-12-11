@@ -4,6 +4,7 @@
 #
 # Everything is kept inside .ci-local/ (gitignored):
 #   .ci-local/venv                 Python virtualenv with pytest + pytest-cov
+#   .ci-local/venv-dsf-<version>   one virtualenv per dsf-python version for tests_dsf/
 #   .ci-local/DuetWebControl-36    DWC 3.6 checkout used for the 3.6 package
 #   .ci-local/DuetWebControl-37    DWC 3.7 checkout used for the 3.7 package
 #   .ci-local/stage-36             staged 3.6 source tree (scripts/stage-dwc36.mjs)
@@ -18,11 +19,12 @@
 # Stages:
 #   python      pytest (venv, host Python)
 #   matrix      pytest on Python 3.10/3.11/3.12 via Docker (full CI matrix)
+#   dsf         pytest tests_dsf/ against the real dsf-python, one venv per version
 #   frontend    npm ci + lint + vitest (core, ui37) + jest (ui36)
 #   build36     DWC 3.6 checkout + stage + build-plugin-pkg -> Vigil-<version>-dwc36.zip
 #   build37     DWC 3.7 checkout + build-plugin-pkg          -> Vigil-<version>-dwc37.zip
 #   build       build36 + build37
-#   all         python + frontend + build  (default)
+#   all         python + dsf + frontend + build  (default)
 #
 # Both DWC builds need Node >= 22 (CI uses 22 for both): DWC 3.7 builds with Vite 8, and
 # DuetWebControl v3.6-dev needs ^20.11 || ^21.2 || >=22.16 since d4afab777 (2026-12-08).
@@ -34,6 +36,8 @@
 #   DWC37_REF=v3.7-dev  DuetWebControl ref the 3.7 package is built against
 #   BUILD37_DOCKER=0    never fall back to Docker for the DWC builds (3.6 and 3.7)
 #   PYTHON=python3      interpreter used to create the venv
+#   DSF_PYTHON="3.6.0 3.7.0b1 3.7.0.post1"  dsf-python versions the dsf stage tests against
+#                       (needs Python >= 3.11 for 3.7)
 
 set -euo pipefail
 
@@ -48,6 +52,7 @@ DWC37_REF="${DWC37_REF:-v3.7-dev}"
 STAGE36="$WORK/stage-36"
 PYTHON="${PYTHON:-python3}"
 PY_MATRIX=(3.10 3.11 3.12)
+read -r -a DSF_VERSIONS <<< "${DSF_PYTHON:-3.6.0 3.7.0b1 3.7.0.post1}"
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m[ok]\033[0m %s\n' "$*"; }
@@ -65,6 +70,23 @@ stage_python() {
     cd "$ROOT"
     PYTHONPATH=dsf "$VENV/bin/python" -m pytest tests/ -v --tb=short --cov --cov-report=term-missing
     ok "Python tests passed"
+}
+
+# tests_dsf/ in its own process per version: the daemon's patches change the real library for the
+# whole process, and tests/ puts fake dsf modules into sys.modules (tests_dsf/conftest.py)
+stage_dsf() {
+    for dsf in "${DSF_VERSIONS[@]}"; do
+        local venv="$WORK/venv-dsf-$dsf"
+        step "Python tests against dsf-python $dsf (venv, $($PYTHON -V))"
+        if [ ! -x "$venv/bin/python" ]; then
+            "$PYTHON" -m venv "$venv"
+        fi
+        "$venv/bin/python" -m pip install --quiet --upgrade pip
+        "$venv/bin/python" -m pip install --quiet pytest "dsf-python==$dsf"
+        (cd "$ROOT" && PYTHONPATH=dsf "$venv/bin/python" -m pytest tests_dsf/ -v --tb=short) \
+            || die "Python tests failed with dsf-python $dsf"
+    done
+    ok "Python tests passed against dsf-python ${DSF_VERSIONS[*]}"
 }
 
 stage_matrix() {
@@ -325,14 +347,15 @@ stages=("$@")
 [ ${#stages[@]} -eq 0 ] && stages=(all)
 for s in "${stages[@]}"; do
     case "$s" in
-        all)      stage_python; stage_frontend; stage_build ;;
+        all)      stage_python; stage_dsf; stage_frontend; stage_build ;;
         python)   stage_python ;;
+        dsf)      stage_dsf ;;
         matrix)   stage_matrix ;;
         frontend) stage_frontend ;;
         build36)  stage_build36 ;;
         build37)  stage_build37 ;;
         build)    stage_build ;;
-        *)        die "unknown stage: $s (python|matrix|frontend|build36|build37|build|all)" ;;
+        *)        die "unknown stage: $s (python|dsf|matrix|frontend|build36|build37|build|all)" ;;
     esac
 done
 
