@@ -139,7 +139,16 @@ one `package.json` cannot hold both — the root is the Vue 3 one, since that is
 npm test          # vitest: src/core/ + src/ui37/ (Vue 3, dwc-plugin-test-kit)
 npm run test:ui36 # jest:   src/ui36/ (Vue 2.7) — nested project in tests/ui36/
 npm run lint      # eslint, Vue 2 rules for ui36/ and Vue 3 rules for the rest
-pytest tests/ -v  # the Python daemon
+pytest tests/ -v  # the Python daemon, dsf-python mocked
+```
+
+`tests_dsf/` runs the daemon against the real dsf-python instead (the patches, the object
+model DSF sends, the calls into the library). It needs dsf-python installed and its own
+pytest process, never one shared with `tests/`:
+
+```bash
+pip install pytest "dsf-python==3.7.0.post1"   # CI: 3.6.0, 3.7.0b1 and 3.7.0.post1
+pytest tests_dsf/ -v
 ```
 
 `tests/ui36/` has its own `package.json`, lockfile and `node_modules`; `npm run
@@ -209,8 +218,9 @@ gitignored `.ci-local/` directory (Python virtualenv, DuetWebControl checkouts, 
 source trees, built ZIPs) — nothing is installed system-wide.
 
 ```bash
-scripts/ci-local.sh            # python, frontend, build (default)
+scripts/ci-local.sh            # python, dsf, frontend, build (default)
 scripts/ci-local.sh python     # pytest in .ci-local/venv
+scripts/ci-local.sh dsf        # tests_dsf/ against dsf-python 3.6.0, 3.7.0b1, 3.7.0.post1 (DSF_PYTHON=...)
 scripts/ci-local.sh frontend   # npm ci + lint + vitest (core, ui37) + jest (ui36)
 scripts/ci-local.sh build36    # DWC 3.6 checkout + stage + build-plugin-pkg + ZIP checks
 scripts/ci-local.sh build37    # DWC 3.7 checkout + build-plugin-pkg + ZIP checks
