@@ -7,11 +7,13 @@ in for both library shapes so a rename cannot go unnoticed again — the connect
 particular failed silently on 3.7, leaving the recv(50) truncation it exists to fix.
 """
 
+import copy
 import importlib.util
 import json
 import os
 import sys
 import types
+import typing
 from enum import Enum
 from unittest.mock import MagicMock
 
@@ -138,9 +140,16 @@ def _install_dsf(monkeypatch, connect_name):
             return self
 
     class ModelCollection(list):
+        def __init__(self, item_type=None):
+            super().__init__()
+            self.item_type = item_type
+
         def update_from_json(self, data):
             if not isinstance(data, list):
                 raise Exception(f"Invalid JSON element type for model collection {type(data)}.")
+            # 3.7 refuses None items unless the item type is Optional[...] (`_allow_none`)
+            if self.item_type is not None and None in data and type(None) not in typing.get_args(self.item_type):
+                raise TypeError(f"None is not allowed for collection of type {self.item_type}")
             self[:] = data
             return self
 
@@ -148,7 +157,7 @@ def _install_dsf(monkeypatch, connect_name):
         # 3.7 declares custom_info with model_prop, whose setter defers to the module-level
         # _set_model_prop -- which has no branch for None and raises TypeError.
         def _set_model_prop(instance, name, runtime_type, current_value, value):
-            if isinstance(value, dict):
+            if isinstance(value, (dict, list)):
                 current_value.update_from_json(value)
                 return
             raise TypeError(f"{instance.__class__.__name__}.{name} must be of type {runtime_type}"
@@ -156,18 +165,19 @@ def _install_dsf(monkeypatch, connect_name):
 
         utils = module("dsf.object_model.utils", _set_model_prop=_set_model_prop)
 
-        def model_prop(name, model_type):
+        def model_prop(name, model_type, default=None):
             storage = "_" + name
+            runtime_type = typing.get_origin(model_type) or model_type
 
             def getter(self):
                 value = getattr(self, storage, None)
                 if value is None:
-                    value = model_type(False)
+                    value = model_type(False) if default is None else copy.deepcopy(default)
                     setattr(self, storage, value)
                 return value
 
             def setter(self, value):
-                if isinstance(value, model_type):
+                if isinstance(value, runtime_type):
                     setattr(self, storage, value)
                     return
                 # Looked up on the module at call time, as the library does
@@ -175,8 +185,47 @@ def _install_dsf(monkeypatch, connect_name):
 
             return property(getter, setter)
 
+        def nullable_model_prop(name, model_type):
+            storage = "_" + name
+
+            def getter(self):
+                return getattr(self, storage, None)
+
+            def setter(self, value):
+                setattr(self, storage, value)
+
+            return property(getter, setter)
+
+        utils.model_prop = model_prop
+        utils.nullable_model_prop = nullable_model_prop
+
         class GCodeFileInfo:
             custom_info = model_prop("custom_info", ModelDictionary)
+            # non-nullable as in 3.7.0.post1 (3.7.0b1 already has it nullable)
+            file_name = model_prop("file_name", str, "")
+
+        # The values DSF 3.7.1 made nullable, declared non-nullable as dsf-python 3.7 does
+        class State:
+            power_fail_script = model_prop("power_fail_script", str, "")
+
+        class LedStrip:
+            pass
+
+        class KeepoutZoneCoordinates:
+            pass
+
+        class KeepoutZone:
+            coords = model_prop("coords", ModelCollection[KeepoutZoneCoordinates],
+                                ModelCollection(KeepoutZoneCoordinates))
+
+        class ObjectModel:
+            led_strips = model_prop("led_strips", ModelCollection[LedStrip], ModelCollection(LedStrip))
+
+        module("dsf.object_model.led_strips")
+        module("dsf.object_model.led_strips.led_strip", LedStrip=LedStrip)
+        module("dsf.object_model.move.keepout_zone", KeepoutZone=KeepoutZone,
+               KeepoutZoneCoordinates=KeepoutZoneCoordinates)
+        object_model_extra = {"ObjectModel": ObjectModel}
     else:
         class GCodeFileInfo:
             """3.6: a getter-only property, which the deserializer skips."""
@@ -188,10 +237,31 @@ def _install_dsf(monkeypatch, connect_name):
             def custom_info(self):
                 return self._custom_info
 
+        class State:
+            """3.6: hand-written; the setter turns None into "None" and never raises."""
+
+            def __init__(self):
+                self._power_fail_script = ""
+
+            @property
+            def power_fail_script(self):
+                return self._power_fail_script
+
+            @power_fail_script.setter
+            def power_fail_script(self, value):
+                self._power_fail_script = str(value)
+
+            unpatched_power_fail_script = power_fail_script
+
+        object_model_extra = {}
+
     module("dsf")
     module("dsf.object_model", HttpEndpointType=Enum("HttpEndpointType", {"GET": "GET", "POST": "POST"}),
            MessageType=Enum("MessageType", {"Success": 0, "Warning": 1, "Error": 2}),
-           LogLevel=Enum("LogLevel", {"Debug": "debug", "Info": "info", "Warn": "warn", "Off": "off"}))
+           LogLevel=Enum("LogLevel", {"Debug": "debug", "Info": "info", "Warn": "warn", "Off": "off"}),
+           **object_model_extra)
+    module("dsf.object_model.state")
+    module("dsf.object_model.state.state", State=State)
     module("dsf.object_model.plugins")
     module("dsf.object_model.plugins.plugin_manifest", PluginManifest=PluginManifest)
     module("dsf.object_model.model_dictionary", ModelDictionary=ModelDictionary)
@@ -246,6 +316,9 @@ def dsf(request, monkeypatch):
         EndstopType=endstop_module.EndstopType,
         DriverMode=endstop_module.DriverMode,
         HandledElsewhere=endstop_module.HandledElsewhere,
+        State=sys.modules["dsf.object_model.state.state"].State,
+        ObjectModel=getattr(sys.modules["dsf.object_model"], "ObjectModel", None),
+        KeepoutZone=getattr(sys.modules.get("dsf.object_model.move.keepout_zone"), "KeepoutZone", None),
     )
 
 
@@ -422,3 +495,41 @@ def test_a_genuinely_wrong_custom_info_value_still_raises(dsf):
     info = dsf.GCodeFileInfo()
     with pytest.raises(TypeError):
         info.custom_info = 42
+
+
+def test_dsf_371_null_scalars_are_kept_instead_of_aborting_the_model(dsf):
+    if dsf.connect_name == "connect":
+        # 3.6 needs nothing: its hand-written setter takes None, so the patch must leave
+        # the property alone.
+        assert dsf.State.power_fail_script is dsf.State.unpatched_power_fail_script
+        return
+
+    # DSF 3.7.1 reports "powerFailScript": null without M911 (DuetSoftwareFramework
+    # 35d31a58f). Unpatched, 3.7 raised "State._power_fail_script must be of type
+    # <class 'str'> ... Got NoneType", and the daemon died at its first object model.
+    state = dsf.State()
+    state.power_fail_script = "M913 X0 Y0"
+    state.power_fail_script = None
+    assert state.power_fail_script is None
+    state.power_fail_script = "M913 X0 Y0"
+    assert state.power_fail_script == "M913 X0 Y0"
+
+    info = dsf.GCodeFileInfo()
+    info.file_name = "0:/gcodes/part.gcode"
+    info.file_name = None
+    assert info.file_name is None
+
+
+def test_dsf_371_null_collection_items_are_kept_instead_of_aborting_the_model(dsf):
+    if dsf.connect_name == "connect":
+        pytest.skip("3.6's ModelCollection appends None items itself")
+
+    # DSF 3.7.1 reports null items in ledStrips and move.keepout[].coords. Unpatched, 3.7
+    # raised "None is not allowed for collection of type ...".
+    model = dsf.ObjectModel()
+    model.led_strips = [None, {"pin": "out1"}]
+    assert list(model.led_strips) == [None, {"pin": "out1"}]
+
+    zone = dsf.KeepoutZone()
+    zone.coords = [None]
+    assert list(zone.coords) == [None]

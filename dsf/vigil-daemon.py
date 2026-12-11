@@ -92,6 +92,45 @@ try:
 except Exception:
     pass
 
+# dsf-python 3.7 only: DSF 3.7.1 made four values nullable "as reported by RRF"
+# (DuetSoftwareFramework 35d31a58f): state.powerFailScript (null without M911),
+# job.file.fileName, the items of ledStrips and the items of move.keepout[].coords.
+# dsf-python 3.7 declares them non-nullable, and the TypeError takes down the whole
+# get_object_model(): on a CHX 350 with DSF 3.7.1 the daemon ended at its first model and
+# DSF restarted it every few seconds (2026-12-11). Declare them as DuetAPI declares them now.
+# 3.6 needs nothing: its hand-written setters and its ModelCollection take None
+# (powerFailScript becomes "None"), and it has no model_prop, so the first import fails there.
+# Verified 2026-12-11: dsf-python 3.7.0b1 refuses three of the values (fileName is nullable
+# there), 3.7.0.post1 and v3.7-dev @ 9fbeb14 all four; v3.6-dev @ 23308a2 takes all four.
+try:
+    from typing import Optional as _Optional
+
+    from dsf.object_model.utils import model_prop as _model_prop
+    from dsf.object_model.utils import nullable_model_prop as _nullable_model_prop
+    from dsf.object_model import ObjectModel as _ObjectModel
+    from dsf.object_model.job.gcode_fileinfo import GCodeFileInfo as _GCodeFileInfo
+    from dsf.object_model.led_strips.led_strip import LedStrip as _LedStrip
+    from dsf.object_model.model_collection import ModelCollection as _NullableItemsCollection
+    from dsf.object_model.move.keepout_zone import KeepoutZone as _KeepoutZone
+    from dsf.object_model.move.keepout_zone import KeepoutZoneCoordinates as _KeepoutZoneCoordinates
+    from dsf.object_model.state.state import State as _State
+
+    _State.power_fail_script = _nullable_model_prop("power_fail_script", str)
+    _GCodeFileInfo.file_name = _nullable_model_prop("file_name", str)
+    # An Optional[...] item type is what lets a ModelCollection hold None
+    _ObjectModel.led_strips = _model_prop(
+        "led_strips",
+        _NullableItemsCollection[_Optional[_LedStrip]],
+        _NullableItemsCollection(_Optional[_LedStrip]),
+    )
+    _KeepoutZone.coords = _model_prop(
+        "coords",
+        _NullableItemsCollection[_Optional[_KeepoutZoneCoordinates]],
+        _NullableItemsCollection(_Optional[_KeepoutZoneCoordinates]),
+    )
+except Exception:
+    pass
+
 # Both generations: the BoardState enum is missing values DSF reports (e.g. timedOut).
 # Assigning one raises ValueError from the property setter, which takes down the whole
 # get_object_model() call rather than just that board.
