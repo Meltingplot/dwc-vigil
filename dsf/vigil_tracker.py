@@ -449,7 +449,10 @@ class VigilTracker:
             if current is not None:
                 self._update_min_max(vitals, "vin", current)
 
-        v12 = getattr(board, "v12", None)
+        # [both] dsf-python maps the JSON key with camel_to_snake, so "v12" lands in v_12 (as "vIn" in
+        # v_in); a property named v12 does not exist. Verified dsf-python v3.6-dev @ 23308a2, 3.7.0b1 and
+        # 3.7.0.post1 on 2026-12-11.
+        v12 = getattr(board, "v_12", None)
         if v12 is not None:
             current = getattr(v12, "current", None)
             if current is not None:

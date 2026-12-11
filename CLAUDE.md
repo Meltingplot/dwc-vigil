@@ -251,7 +251,10 @@ Same on both: `CommandConnection(debug=False, timeout=3)`; `TimeoutError` from
 | JSON → Python naming | `firmware_version` (snake_case) | `firmwareVersion` (camelCase) |
 - `model.plugins` is a `ModelDictionary` (dict subclass) — `.get()` is fine.
 - `Board`, `Plugin`, `Directories` are **typed ModelObjects** — use `getattr()`.
-- dsf-python auto-converts JSON camelCase to Python snake_case.
+- dsf-python auto-converts JSON camelCase to Python snake_case, and `camel_to_snake` splits digits off
+  too: `v12` → `v_12`, `k0` → `k_0` (a property spelled `v12` does not exist). [both] Verified dsf-python
+  v3.6-dev @ 23308a2, 3.7.0b1 and 3.7.0.post1 on 2026-12-11; the tracker read `v12` until then, so the
+  12 V vitals stayed empty.
 - Loop pattern: first `get_object_model()` for the full model, then `get_object_model_patch()`
   + `object_model.update_from_json(patch)` for every subsequent update.
 
@@ -438,7 +441,7 @@ pytest tests/ -v
 | Plugin dir wiped on upgrade | both | Use `/opt/dsf/sd/Vigil/` |
 | "partially started" after installing an update | both | `ensureBackendRunning(host)` → `startSbcPlugin` when `pid <= 0` (§3.3) |
 | `sbcData` in the manifest | 3.6 verified, 3.7 unchecked | Use `data` only |
-| camelCase in Python | both | dsf-python converts to snake_case |
+| camelCase in Python | both | dsf-python converts to snake_case, digits split off (`v12` → `v_12`) |
 | Trailing slashes missing on directories | both | Add them |
 | Tests import the daemon before the dsf mocks | both | `sys.modules` mocks first, then `spec_from_file_location` |
 | Patch tested against one library shape only | both | `test_dsf_patches.py` is parametrised over both; add the case |
