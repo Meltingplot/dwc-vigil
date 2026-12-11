@@ -6,7 +6,7 @@
 |---|---|---|
 | DWC framework | Vue **2.7** (Options API) + Vuetify **2.7** + Vuex 3 | Vue **3.5** (Options API kept) + Vuetify **4** + Pinia |
 | DWC plugin API | `registerRoute` from `@/routes`; store via `@/store` | `registerRoute`, `unregisterRoute` from `@/plugins`; store via `@/stores/machine`; `Events` from `@/utils/events` |
-| DWC builder | webpack: `npm run build-plugin-pkg -- <dir>` in the DWC checkout, Node 18 | Vite 8: `node scripts/build-plugin-pkg.js <dir>`, Node **>= 22** |
+| DWC builder | webpack: `npm run build-plugin-pkg -- <dir>` in the DWC checkout, Node **>= 22** in CI (v3.6-dev needs `^20.11 \|\| ^21.2 \|\| >=22.16` since d4afab777, verified 2026-12-11) | Vite 8: `node scripts/build-plugin-pkg.js <dir>`, Node **>= 22** |
 | dsf-python | hand-written `@property` model classes, `BaseConnection.connect`, Python >= 3.7 | `model_prop` descriptors, `BaseConnection._connect`, Python **>= 3.11** |
 | Upstream refs | `Duet3D/DuetWebControl@v3.6-dev`, `Duet3D/dsf-python@v3.6-dev` | `Duet3D/DuetWebControl@v3.7-dev`, `Duet3D/dsf-python@v3.7-dev` |
 | Package | `Vigil-<ver>-dwc36.zip` | `Vigil-<ver>-dwc37.zip` |
@@ -365,8 +365,13 @@ pytest tests/ -v
 ---
 ## 12. Build, CI and Release [both]
 - `ci.yml`: `python-tests` (3.10–3.12) → `frontend-tests` (Node 18: lint, vitest, nested
-  Jest) → `build-dwc36` (Node 18, `stage-dwc36.mjs` + `build-plugin-pkg` in a v3.6-dev
+  Jest) → `build-dwc36` (Node 22, `stage-dwc36.mjs` + `build-plugin-pkg` in a v3.6-dev
   checkout) and `build-dwc37` (Node 22, `build-plugin-pkg.js ../plugin` in a v3.7-dev checkout).
+- **Both DWC builders need Node >= 22.** DuetWebControl v3.6-dev d4afab777 (2026-12-08,
+  "Updated dependencies") moved to compression-webpack-plugin 12 (`>= 20.9.0`) and
+  event-hooks-webpack-plugin 3 (`^20.11.0 || ^21.2.0 || >=22.16.0`); on Node 18 the 3.6 build
+  dies with `ReferenceError: crypto is not defined` (serialize-javascript 7.1.5). Verified
+  2026-12-11 against v3.6-dev @ d4afab7: builds on `node:22`. [3.6 only]
 - **3.6 is never built from the repo directly**: its builder copies the whole of
   `<pluginDir>/src` and would compile `ui37/` against Vuetify 2. Stage first. [3.6 only]
 - **3.7's builder writes into the plugin directory** (`dist/`, `pkg/`, `Vigil-*.zip`,
@@ -441,7 +446,7 @@ pytest tests/ -v
 | `@/routes` / `@/store` imported in 3.7 code | 3.7 only | Use `@/plugins` and `@/stores/machine` |
 | Pointing DWC 3.7's builder at a tree with Vue 2 packages at the root | 3.7 only | Root `package.json` is the Vue 3 one; Vue 2 lives in `tests/ui36/` |
 | Pointing DWC 3.6's builder at the repo | 3.6 only | `scripts/stage-dwc36.mjs` first |
-| 3.7 build on Node < 22 | 3.7 only | `ci-local.sh` falls back to `node:22-slim`; CI uses a separate `setup-node` |
+| DWC build on Node < 22 | both | `ci-local.sh` falls back to `node:22-slim`; CI sets up Node 22 for both builds |
 | Nested ZIP in a CI artifact | both | Upload the unpacked tree |
 | `dsf/__pycache__` in the ZIP | both | Strip before staging/building |
 | Pre-release dispatched on a feature branch | both | Only from `main`; the `guard` job refuses otherwise |

@@ -96,10 +96,13 @@ jobs:
           ref: ${{ github.event.inputs.duetwebcontrol_ref || 'v3.6-dev' }}
           path: DuetWebControl
 
+      # DuetWebControl v3.6-dev needs Node ^20.11 || ^21.2 || >=22.16 since d4afab777 (2026-12-08,
+      # "Updated dependencies": event-hooks-webpack-plugin 3, compression-webpack-plugin 12); on
+      # Node 18 its build dies with "crypto is not defined". Same Node as the 3.7 build.
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: "18"
+          node-version: "22"
 
       - name: Install DWC dependencies
         working-directory: DuetWebControl

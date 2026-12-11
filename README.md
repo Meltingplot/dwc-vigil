@@ -168,9 +168,11 @@ scripts/ci-local.sh build37     # -> .ci-local/dist/Vigil-<version>-dwc37.zip
 scripts/ci-local.sh build       # both
 ```
 
-**DWC 3.7** builds with Vite 8 and needs Node >= 22; the runner falls back to a
-`node:22-slim` container when the host Node is older (`BUILD37_DOCKER=0` to refuse
-instead). Its builder is pointed straight at the repo and compiles `src/index.js`, which
+Both builds need Node >= 22 (DWC 3.7's Vite 8, and DWC 3.6's webpack plugins since
+DuetWebControl v3.6-dev d4afab777); the runner falls back to a `node:22-slim` container
+when the host Node is older (`BUILD37_DOCKER=0` to refuse instead).
+
+**DWC 3.7**'s builder is pointed straight at the repo and compiles `src/index.js`, which
 imports `ui37` only. Note that it writes its outputs *into the plugin directory* — the
 working tree — so `dist/`, `pkg/` and `Vigil-*.zip` are gitignored and the runner
 removes them again on every exit path.
