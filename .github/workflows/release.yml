@@ -214,13 +214,14 @@ jobs:
           ref: ${{ steps.dwc.outputs.ref37 }}
           path: DuetWebControl-37
 
-      # DWC 3.6 (vue-cli 5) builds on Node 18; the 3.7 half switches to Node 22 below,
-      # because Vite 8 requires it. Both builds run in this one job so a release can
-      # never end up with only one of its two assets.
-      - name: Set up Node.js 18
+      # One Node for both builds: DWC 3.7 (Vite 8) needs Node >= 22, and DuetWebControl
+      # v3.6-dev needs ^20.11 || ^21.2 || >=22.16 since d4afab777 (2026-12-08, "Updated
+      # dependencies"; on Node 18 its build dies with "crypto is not defined"). Both builds
+      # run in this one job so a release can never end up with only one of its two assets.
+      - name: Set up Node.js 22
         uses: actions/setup-node@v6
         with:
-          node-version: "18"
+          node-version: "22"
 
       # Needed by both builds: stage-dwc36.mjs vendors chart.js out of the plugin's own
       # node_modules, and a complete install keeps the 3.7 builder from installing
@@ -246,11 +247,6 @@ jobs:
       - name: Build DWC 3.6 package
         working-directory: DuetWebControl-36
         run: npm run build-plugin-pkg -- "$RUNNER_TEMP/stage-36"
-
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: "22"
 
       - name: Install DWC 3.7 dependencies
         working-directory: DuetWebControl-37

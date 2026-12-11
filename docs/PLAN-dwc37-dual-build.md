@@ -27,7 +27,7 @@ and DWC refuses to install it (`checkVersion` compares `dwcVersion` major.minor)
 | State | Vuex 3 (`@/store`) | Pinia (`@/stores/machine`) |
 | Plugin API | `registerRoute` from `@/routes` | `registerRoute`, `unregisterRoute`, `registerPluginMessages` from `@/plugins` (or `"DuetWebControl"`) |
 | Build | vue-cli / webpack: `npm run build-plugin-pkg -- <dir>` in the DWC checkout, ZIP lands in `DuetWebControl/dist/` | Vite 8 IIFE bundle: `node scripts/build-plugin-pkg.js <dir>`, ZIP lands in `<dir>/<id>-<ver>.zip` (plus `-srcmap.zip`) |
-| Node | 18 works | Vite 8 needs Node ≥ 22 |
+| Node | 18 worked until DuetWebControl v3.6-dev d4afab777 (2026-12-08); now ≥ 20.11 / 22.16 | Vite 8 needs Node ≥ 22 |
 | chart.js in the checkout | 2.9 | 4.5 (but **not** externalised — a plugin must bundle its own) |
 | Plugin npm deps | not installed by the builder | builder runs `npm install` in the plugin dir for anything missing, bundles `dependencies` into the IIFE |
 | `dsf/` directory | copied into the ZIP, `dsfFiles` populated | same |
@@ -543,6 +543,11 @@ opaque error. Whether DWC 3.6 still builds on the same Node ≥ 22 has to be ver
 webpack 5 generally do); if it does, one host Node covers both stages, if not, run `build36` in
 `node:18` via Docker the way the `matrix` stage runs pytest, rather than juggling `nvm` inside the
 script.
+
+*Update 2026-12-11 [both]:* DuetWebControl v3.6-dev d4afab777 (2026-12-08) needs Node `^20.11 ||
+^21.2 || >=22.16` (event-hooks-webpack-plugin 3, compression-webpack-plugin 12) and no longer builds
+on Node 18. CI and `release.yml` now build both generations on Node 22, and `ci-local.sh` runs the
+3.6 install and build through the same `node:22-slim` fallback as the 3.7 one.
 
 ### 7.8 `translated: true` means opposite things in 3.6 App.vue only when a key is used
 Vigil passes a literal caption with `translated: true`, which is correct on both generations. If i18n

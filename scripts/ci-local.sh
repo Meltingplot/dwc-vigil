@@ -24,14 +24,15 @@
 #   build       build36 + build37
 #   all         python + frontend + build  (default)
 #
-# DWC 3.7 builds with Vite 8, which needs Node >= 22. If the host Node is older this
-# runs the 3.7 build in a node:22-slim container the way the `matrix` stage runs pytest
-# (BUILD37_DOCKER=0 to refuse instead).
+# Both DWC builds need Node >= 22 (CI uses 22 for both): DWC 3.7 builds with Vite 8, and
+# DuetWebControl v3.6-dev needs ^20.11 || ^21.2 || >=22.16 since d4afab777 (2026-12-08).
+# If the host Node is older this runs the DWC install and build in a node:22-slim
+# container the way the `matrix` stage runs pytest (BUILD37_DOCKER=0 to refuse instead).
 #
 # Env overrides:
 #   DWC36_REF=v3.6-dev  DuetWebControl ref the 3.6 package is built against
 #   DWC37_REF=v3.7-dev  DuetWebControl ref the 3.7 package is built against
-#   BUILD37_DOCKER=0    never fall back to Docker for the 3.7 build
+#   BUILD37_DOCKER=0    never fall back to Docker for the DWC builds (3.6 and 3.7)
 #   PYTHON=python3      interpreter used to create the venv
 
 set -euo pipefail
@@ -221,10 +222,18 @@ collect_zip() {
 
 stage_build36() {
     step "Build DWC 3.6 package (DuetWebControl $DWC36_REF)"
+    if [ "$(node_major)" -lt 22 ]; then
+        step "Host node is $(node -v); running the 3.6 install and build in node:22-slim"
+    fi
     checkout_dwc "$DWC36_DIR" "$DWC36_REF"
 
     step "Install DuetWebControl 3.6 dependencies"
-    (cd "$DWC36_DIR" && npm install)
+    (cd "$DWC36_DIR" && node22 "npm install")
+
+    # stage-dwc36.mjs vendors chart.js out of the root node_modules (ci.yml: "Install
+    # plugin dependencies" in build-dwc36)
+    step "Install plugin dependencies"
+    (cd "$ROOT" && npm ci)
 
     step "Compile-check the DWC 3.6 SFCs"
     (cd "$ROOT" && DWC36_DIR="$DWC36_DIR" npm run --silent check-ui36)
@@ -241,7 +250,7 @@ stage_build36() {
     rm -f "$DWC36_DIR"/dist/Vigil-*.zip
 
     step "Run build-plugin-pkg on the staged tree"
-    (cd "$DWC36_DIR" && npm run build-plugin-pkg -- "$STAGE36") || die "DWC 3.6 plugin build failed"
+    (cd "$DWC36_DIR" && node22 "npm run build-plugin-pkg -- '$STAGE36'") || die "DWC 3.6 plugin build failed"
 
     collect_zip "$DWC36_DIR/dist/Vigil-$VERSION.zip" "$(dwc_major_minor "$DWC36_DIR")" "Vigil-$VERSION-dwc36.zip"
 }
@@ -250,8 +259,9 @@ node_major() {
     node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0
 }
 
-# Run a shell snippet under Node >= 22, which Vite 8 (and therefore the DWC 3.7 builder)
-# requires. Falls back to a container rather than dying, so `all` still works on a host
+# Run a shell snippet under Node >= 22, which both DWC builders require (Vite 8 for 3.7,
+# DuetWebControl v3.6-dev's webpack plugins since d4afab777). Falls back to a container
+# rather than dying, so `all` still works on a host
 # whose Node is older -- the same trick the `matrix` stage uses for old Pythons. The
 # repo is mounted at its own absolute path so every path in the snippet stays valid.
 node22() {
@@ -260,10 +270,10 @@ node22() {
         return
     fi
     if [ "${BUILD37_DOCKER:-auto}" = "0" ]; then
-        die "the DWC 3.7 build needs Node >= 22 (have $(node -v)); switch Node or unset BUILD37_DOCKER=0"
+        die "the DWC builds need Node >= 22 (have $(node -v)); switch Node or unset BUILD37_DOCKER=0"
     fi
     command -v docker >/dev/null \
-        || die "the DWC 3.7 build needs Node >= 22 (have $(node -v)) and docker is not available"
+        || die "the DWC builds need Node >= 22 (have $(node -v)) and docker is not available"
     docker run --rm \
         -u "$(id -u):$(id -g)" \
         -e HOME=/tmp/nodehome \
